@@ -21,35 +21,52 @@
       return parsed.protocol === "https:" ? parsed.href : null;
     } catch { return null; }
   }
-  const android = httpsUrl(config.androidUrl);
-  document.querySelectorAll("[data-download-android]").forEach(link => {
-    if (!android) {
+  const webApp = httpsUrl(config.webUrl);
+  document.querySelectorAll("[data-open-web]").forEach(link => {
+    if (!webApp) {
       link.removeAttribute("href");
       link.setAttribute("aria-disabled", "true");
       link.addEventListener("click", event => event.preventDefault());
       return;
     }
-    link.href = android;
-    link.removeAttribute("target");
-    link.setAttribute("download", "");
+    link.href = webApp;
+    link.target = "_blank";
     link.rel = "noopener noreferrer";
     link.removeAttribute("aria-disabled");
-    link.addEventListener("click", () => track("download_click", { platform: "android", cta_location: link.dataset.location || "download" }));
+    link.addEventListener("click", () => track("web_open_click", { platform: "web", cta_location: link.dataset.location || "release" }));
   });
-  const ios = httpsUrl(config.iosUrl) || httpsUrl(config.webUrl);
-  const iosLink = document.getElementById("ios-link");
-  if (ios) {
-    iosLink.href = ios;
-    iosLink.target = "_blank";
-    iosLink.rel = "noopener noreferrer";
-    iosLink.removeAttribute("aria-disabled");
-    iosLink.addEventListener("click", () => track("web_open_click", { platform: "ios", cta_location: "download" }));
-  } else {
-    iosLink.removeAttribute("href");
-    iosLink.setAttribute("aria-disabled", "true");
-    iosLink.addEventListener("click", event => event.preventDefault());
-  }
   const guideViews = new Set();
+  function trackGuideView(platform) {
+    if (guideViews.has(platform)) return;
+    guideViews.add(platform);
+    track('install_guide_view', { platform });
+  }
+  const homeGuide = document.getElementById('home-screen-guide');
+  const homeOptions = document.getElementById('home-install-options');
+  const homeTabs = [...homeGuide.querySelectorAll('[role="tab"]')];
+  function selectHomeTab(tab, focus = false) {
+    homeTabs.forEach(item => {
+      const selected = item === tab;
+      item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
+      document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
+    });
+    if (focus) tab.focus();
+    if (homeGuide.open && homeOptions.open) trackGuideView(tab.dataset.platform);
+  }
+  homeTabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => selectHomeTab(tab));
+    tab.addEventListener('keydown', event => {
+      const next = { ArrowRight: (index + 1) % homeTabs.length, ArrowLeft: (index + homeTabs.length - 1) % homeTabs.length, Home: 0, End: homeTabs.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      selectHomeTab(homeTabs[next], true);
+    });
+  });
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) selectHomeTab(homeTabs[1]);
+  homeOptions.addEventListener('toggle', () => {
+    if (homeGuide.open && homeOptions.open) trackGuideView(homeGuide.querySelector('[role="tab"][aria-selected="true"]').dataset.platform);
+  });
   let originalPadding = '';
   function openDialog(dialog) {
     if (dialog.open) return;
@@ -61,14 +78,10 @@
     dialog.showModal();
     document.body.classList.add('has-modal');
   }
-  document.querySelectorAll('[data-open-platform]').forEach(button => {
+  document.querySelectorAll('[data-open-home-guide]').forEach(button => {
     button.addEventListener('click', () => {
-      openDialog(document.getElementById(button.dataset.openPlatform));
-      const platform = button.dataset.platform;
-      if (!guideViews.has(platform)) {
-        guideViews.add(platform);
-        track('install_guide_view', { platform });
-      }
+      homeOptions.open = false;
+      openDialog(homeGuide);
     });
   });
   const dialog = document.getElementById("privacy-dialog");
